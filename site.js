@@ -47,3 +47,12 @@ document.querySelectorAll('[data-copy]').forEach(button=>{
   setTimeout(()=>{button.textContent=label;},2200);
  });
 });
+document.querySelectorAll('[data-pipeline]').forEach(figure=>{
+ const buttons=[...figure.querySelectorAll('[data-pipe-step]')];
+ const show=step=>{
+  figure.dataset.step=step;
+  buttons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.pipeStep===step)));
+ };
+ buttons.forEach(button=>button.addEventListener('click',()=>show(button.dataset.pipeStep)));
+ show('1');
+});
