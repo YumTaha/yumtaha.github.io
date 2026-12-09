@@ -31,3 +31,19 @@ document.querySelectorAll('[data-snapshot]').forEach(button=>button.addEventList
  snapshotCaption.textContent=missing?'Recorded prototype snapshot: two slots are marked missing in red. These are example outputs, rather than accuracy benchmarks.':'Recorded prototype snapshot: green outlines mark slots classified as present. These are example outputs, rather than accuracy benchmarks.';
  document.querySelectorAll('[data-snapshot]').forEach(control=>control.setAttribute('aria-pressed',String(control===button)));
 }));
+document.querySelectorAll('[data-copy]').forEach(button=>{
+ const label=button.textContent;
+ button.setAttribute('aria-live','polite');
+ button.addEventListener('click',async()=>{
+  const source=document.querySelector(button.dataset.copy);
+  try{
+   await navigator.clipboard.writeText(source.textContent.trim());
+   button.textContent='Copied';
+  }catch{
+   source.hidden=false;
+   getSelection().selectAllChildren(source);
+   button.textContent='Select and copy';
+  }
+  setTimeout(()=>{button.textContent=label;},2200);
+ });
+});
