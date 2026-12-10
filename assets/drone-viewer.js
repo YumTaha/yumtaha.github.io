@@ -290,7 +290,12 @@ async function startViewer(stage) {
       if (active === 'sensors') {
         labels.forEach(({ node, point }) => {
           projected.copy(point).project(camera);
-          node.style.transform = `translate(${((projected.x + 1) / 2) * stage.clientWidth}px, ${((1 - projected.y) / 2) * stage.clientHeight}px)`;
+          const x = ((projected.x + 1) / 2) * stage.clientWidth;
+          node.style.transform = `translate(${x}px, ${((1 - projected.y) / 2) * stage.clientHeight}px)`;
+          // Slide the text sideways so it stays readable at the edge of the stage.
+          const half = node.firstChild.offsetWidth / 2 + 6;
+          const shift = x < 0 || x > stage.clientWidth ? 0 : Math.max(half - x, 0) - Math.max(x + half - stage.clientWidth, 0);
+          node.firstChild.style.marginLeft = `${shift}px`;
         });
       }
       dirty = false;
@@ -309,6 +314,7 @@ async function startViewer(stage) {
     const before = fit;
     camera.aspect = width / height;
     fit = Math.max(1, 1.28 / camera.aspect); // Narrow stages need more distance.
+    if (width < 500) fit *= 0.88; // Phones: fill the small stage.
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
     if (before !== fit && !flight) {
