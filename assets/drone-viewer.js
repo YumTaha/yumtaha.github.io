@@ -1,3 +1,4 @@
+import { scores } from './motor-score.js';
 // Upgrades every [data-drone-viewer] still image to an interactive 3D view.
 // three.js loads only when a viewer nears the screen. If WebGL or the download
 // fails, the still image stays in place.
@@ -89,7 +90,10 @@ async function startViewer(stage) {
   toolbar.setAttribute('aria-label', '3D model views');
   const viewButtons = Object.entries(VIEWS).map(([name, view]) => {
     const node = button('viewer-chip', view.label);
-    node.addEventListener('click', () => show(name));
+    node.addEventListener('click', () => {
+      stopSequence();
+      show(name);
+    });
     toolbar.append(node);
     return [name, node];
   });
@@ -104,6 +108,35 @@ async function startViewer(stage) {
 
   const status = element('p', 'viewer-status');
   status.setAttribute('role', 'status');
+
+  const scope = element('div', 'motor-scope');
+  scope.hidden = true;
+  const reading = element('span', '');
+  reading.setAttribute('role', 'status');
+  const head = element('div', 'score-head');
+  head.append(element('span', '', 'Simulation · flag > 1.00'), reading);
+  scope.append(head);
+  const cells = scores.map((score, i) => {
+    const cell = element('div', 'score-cell');
+    const value = element('span', '');
+    const track = element('div', 'score-track');
+    const fill = element('div', 'score-fill');
+    track.append(fill);
+    cell.append(element('span', '', 'M' + (i + 1)), value, track);
+    scope.append(cell);
+    return { cell, value, fill };
+  });
+  stage.append(scope);
+  function report(step) {
+    cells.forEach(({cell, value, fill}, i) => {
+      const done = i < step;
+      cell.classList.toggle('flagged', done && scores[i] > 1);
+      cell.classList.toggle('testing', i === step);
+      value.textContent = done ? scores[i].toFixed(2) : i === step ? '···' : '—';
+      fill.style.width = done ? Math.min(100, scores[i] * 50) + '%' : '0';
+    });
+    reading.textContent = 'Testing M' + (step + 1);
+  }
 
   const labels = model.labels.map(({ text, point }) => {
     const node = element('div', 'viewer-label');
@@ -209,7 +242,9 @@ async function startViewer(stage) {
     sequence = null;
     runButton.textContent = 'Motor sequence';
     runButton.setAttribute('aria-pressed', 'false');
-    status.textContent = message;
+    scope.hidden = !message;
+    reading.textContent = message;
+    status.textContent = '';
     wake();
   };
   runButton.setAttribute('aria-pressed', 'false');
@@ -219,6 +254,8 @@ async function startViewer(stage) {
       return;
     }
     show('drone');
+    scope.hidden = false;
+    report(0);
     sequence = { start: performance.now() + 700, step: -1 };
     runButton.textContent = 'Stop';
     runButton.setAttribute('aria-pressed', 'true');
@@ -269,8 +306,11 @@ async function startViewer(stage) {
       const step = Math.floor((now - sequence.start) / 2200);
       if (step !== sequence.step && step >= 0) {
         sequence.step = step;
-        if (step < model.motors.length) status.textContent = `Motor ${step + 1} of ${model.motors.length}`;
-        else stopSequence('Sequence complete');
+        report(step);
+        if (step >= scores.length) {
+          const flags = scores.flatMap((x, i) => x > 1 ? ['M' + (i + 1)] : []);
+          stopSequence(flags.length ? flags.join(', ') + ' flagged' : 'All normal');
+        }
       }
       busy = true;
     }
@@ -280,7 +320,8 @@ async function startViewer(stage) {
       if (motor.speed < 0.004 && !wanted) motor.speed = 0;
       if (!motor.speed && !motor.disc.material.opacity) return;
       if (!reducedMotion.matches) motor.rotor.rotation.y += motor.direction * motor.speed * delta * 34;
-      motor.disc.material.opacity = motor.speed * 0.3;
+      motor.disc.material.color.set(scores[index] > 1 && !wanted ? 0xff7043 : 0xffb446);
+      motor.disc.material.opacity = motor.speed * 0.58;
       busy = true;
       dirty = true;
     });
