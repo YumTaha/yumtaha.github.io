@@ -26,10 +26,23 @@ function button(className, text, label) {
   return node;
 }
 
+// Retries a failed download. The query matters: some browsers remember a failed
+// import and would fail again without asking the network.
+async function download(path) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await import(attempt ? `${path}?retry=${attempt}` : path);
+    } catch (error) {
+      if (attempt === 3) throw error;
+      await new Promise((resolve) => { setTimeout(resolve, 1000 * 2 ** attempt); });
+    }
+  }
+}
+
 async function startViewer(stage) {
   const [T, { buildDroneModel }] = await Promise.all([
-    import('./vendor/three.bundle.min.js'),
-    import('./drone-model.js'),
+    download('./vendor/three.bundle.min.js'),
+    download('./drone-model.js'),
   ]);
 
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
@@ -40,8 +53,10 @@ async function startViewer(stage) {
   renderer.shadowMap.type = T.PCFShadowMap;
 
   const scene = new T.Scene();
-  const pmrem = new T.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new T.RoomEnvironment(), 0.04).texture;
+  const lightRoom = () => {
+    scene.environment = new T.PMREMGenerator(renderer).fromScene(new T.RoomEnvironment(), 0.04).texture;
+  };
+  lightRoom();
   scene.environmentIntensity = 0.75;
   const key = new T.DirectionalLight('#fff1da', 2.4);
   key.position.set(1.1, 2.2, 1.3);
@@ -152,6 +167,7 @@ async function startViewer(stage) {
   let flight = null;
   let dirty = true;
   let visible = false;
+  let lost = false; // The browser took the WebGL context away.
   let frame = 0;
   let last = 0;
   let fit = 1;
@@ -268,7 +284,7 @@ async function startViewer(stage) {
 
   function draw(now) {
     frame = 0;
-    if (!visible) return;
+    if (!visible || lost) return;
     const delta = Math.min(0.05, (now - last) / 1000 || 0.016);
     last = now;
     let busy = controls.autoRotate;
@@ -344,7 +360,7 @@ async function startViewer(stage) {
     if (busy) wake();
   }
   function wake() {
-    if (!frame && visible) frame = requestAnimationFrame(draw);
+    if (!frame && visible && !lost) frame = requestAnimationFrame(draw);
   }
   controls.addEventListener('start', wake);
   canvas.addEventListener('pointermove', wake);
@@ -372,16 +388,29 @@ async function startViewer(stage) {
   const [radius, phi, theta] = VIEWS.enclosure.orbit;
   placeCamera(new T.Vector3(...VIEWS.enclosure.target), { radius: radius * fit * 1.5, phi: phi - 0.3, theta: theta + 0.9 });
   new ResizeObserver(resize).observe(stage);
-  new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
+  new IntersectionObserver((entries) => {
+    // A busy page can deliver "left" and "came back" together; only the last one is current.
+    visible = entries[entries.length - 1].isIntersecting;
     last = performance.now();
     dirty = true;
     wake();
   }).observe(stage);
 
   canvas.addEventListener('webglcontextlost', () => {
+    lost = true;
     stage.classList.remove('is-live', 'show-labels');
     toolbar.hidden = true;
+  });
+  // three.js rebuilds its own state first; the baked room lighting existed only on the GPU.
+  canvas.addEventListener('webglcontextrestored', () => {
+    lost = false;
+    lightRoom();
+    stage.classList.add('is-live');
+    stage.classList.toggle('show-labels', active === 'sensors');
+    toolbar.hidden = false;
+    last = performance.now();
+    dirty = true;
+    wake();
   });
 
   show('enclosure', 2200);
